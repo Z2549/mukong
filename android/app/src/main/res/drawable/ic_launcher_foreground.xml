@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 圆角播放三角 -->
+    <path
+        android:fillColor="#F7F1E4"
+        android:pathData="M44,30 Q38,30 38,36 L38,72 Q38,78 44,78 Q46.5,78 49,76.3 L77,58.2 Q82,55 82,54 Q82,53 77,49.8 L49,31.7 Q46.5,30 44,30 Z" />
+    <!-- 进度条底轨 -->
+    <path
+        android:fillColor="#2A3658"
+        android:pathData="M31,85 L77,85 A3.5,3.5 0 0 1 77,92 L31,92 A3.5,3.5 0 0 1 31,85 Z" />
+    <!-- 已播放部分 -->
+    <path
+        android:fillColor="#5FE4FF"
+        android:pathData="M31,85 L57,85 A3.5,3.5 0 0 1 57,92 L31,92 A3.5,3.5 0 0 1 31,85 Z" />
+    <!-- 进度旋钮 -->
+    <path
+        android:fillColor="#FFB454"
+        android:pathData="M61,88.5 A5,5 0 1 0 51,88.5 A5,5 0 1 0 61,88.5 Z" />
+</vector>

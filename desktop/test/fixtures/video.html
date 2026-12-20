@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>幕控 CDP 测试视频</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0a0d14; color: #f4f1e8; font-family: -apple-system, "PingFang SC", sans-serif; }
+    .stage { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+    video { width: min(78vw, 760px); aspect-ratio: 16/9; background: #000; border-radius: 18px; box-shadow: 0 20px 70px rgba(0,0,0,.6); }
+    h1 { margin: 0; font-size: 24px; letter-spacing: .04em; }
+    p { margin: 0; color: #8b95ab; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="player" src="sample.webm" controls preload="auto"></video>
+    <h1>幕控 CDP 测试视频</h1>
+    <p>24 秒 · 用于验证进度读取、绝对定位、快进快退与播放暂停</p>
+  </div>
+</body>
+</html>

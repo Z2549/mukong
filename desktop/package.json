@@ -1,0 +1,25 @@
+{
+  "name": "mukong-desktop",
+  "productName": "MuKong",
+  "version": "1.0.0",
+  "description": "幕控被控端：通过局域网接收安卓手机的播放控制指令（Windows / macOS）",
+  "main": "main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "build:helper:mac": "bash helper/macos/build.sh",
+    "pack:mac": "node scripts/package.js mac",
+    "pack:win": "node scripts/package.js win",
+    "pack": "node scripts/package.js all",
+    "e2e:cdp": "node test/e2e.cdp.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "45.8.2"
+  }
+}

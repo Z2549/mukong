@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+  <title>幕控 · 被控端</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true">
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.3 4.3L19 7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4.2" height="14" rx="1.4" fill="currentColor" stroke="none"/><rect x="13.3" y="5" width="4.2" height="14" rx="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-browser" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M3 9h18"/><circle cx="6.3" cy="6.8" r=".7" fill="currentColor" stroke="none"/><circle cx="8.7" cy="6.8" r=".7" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5L13 17.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.2 6.2"/><path d="M20 5v6h-6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 2.8v5.4c0 4.4-2.9 8.1-7 9.8-4.1-1.7-7-5.4-7-9.8V5.8z"/><path d="M9 12l2.2 2.2L15.2 10"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M7.5 14.2h9"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.8" width="11" height="18.4" rx="3"/><path d="M10.5 18.2h3"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2.8" y="4" width="18.4" height="12.5" rx="2.6"/><path d="M8.5 20.2h7M12 16.5v3.7"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="titlebar">
+      <div class="brand">
+        <img class="brand-logo" src="../assets/icon.png" alt="">
+        <span class="brand-name">幕控</span>
+        <span class="brand-pill">被控端</span>
+      </div>
+      <div class="titlebar-right">
+        <div class="service-chip" id="topService"><span class="service-dot" id="topServiceDot"></span><span id="topServiceText">正在启动…</span></div>
+        <span class="version" id="versionText">v1.0.0</span>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="col col-left">
+        <article class="card hero" id="heroCard">
+          <div class="hero-rings" aria-hidden="true">
+            <svg viewBox="0 0 260 260" fill="none">
+              <circle cx="170" cy="82" r="34" stroke="currentColor" stroke-width="2"/>
+              <circle cx="170" cy="82" r="66" stroke="currentColor" stroke-width="2" opacity=".62"/>
+              <circle cx="170" cy="82" r="102" stroke="currentColor" stroke-width="2" opacity=".36"/>
+              <circle cx="170" cy="82" r="144" stroke="currentColor" stroke-width="2" opacity=".18"/>
+              <circle cx="170" cy="82" r="9" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="hero-head">
+            <span class="eyebrow">手机遥控 · 局域网直连</span>
+            <span class="conn-badge" id="heroBadge"><span class="conn-dot"></span><span id="heroBadgeText">启动中</span></span>
+          </div>
+          <div class="hero-status" id="heroStatus">正在启动被控端…</div>
+          <div class="hero-sub" id="heroSub">正在打开局域网控制通道，请稍候。</div>
+
+          <div class="hero-address" id="heroAddressRow">
+            <div class="address-box">
+              <span class="addr-label">手机连接地址</span>
+              <span class="addr-value" id="primaryUrl">—</span>
+            </div>
+            <button class="copy-btn" id="copyBtn" type="button" title="复制连接地址">
+              <svg class="ico"><use href="#i-copy"/></svg><span id="copyBtnText">复制</span>
+            </button>
+          </div>
+          <div class="hero-alt" id="altAddresses"></div>
+          <div class="hero-devices" id="heroDevices" hidden></div>
+          <button class="retry-btn" id="retryBtn" type="button" hidden>
+            <svg class="ico"><use href="#i-refresh"/></svg><span>重新启动被控端</span>
+          </button>
+        </article>
+
+        <article class="card now" id="nowCard">
+          <div class="card-head">
+            <span class="eyebrow">当前受控</span>
+            <span class="source-badge src-none" id="sourceBadge"><span class="source-dot"></span><span id="sourceBadgeText">未就绪</span></span>
+          </div>
+          <div class="now-body">
+            <div class="now-icon" id="nowIcon"><svg class="ico"><use id="nowIconUse" href="#i-play"/></svg></div>
+            <div class="now-text">
+              <div class="now-title" id="nowTitle">正在探测受控目标…</div>
+              <div class="now-detail" id="nowDetail">支持浏览器 HTML5 视频、mpv、VLC 与键盘回退</div>
+            </div>
+            <div class="now-time"><span id="nowPos">--:--</span><span class="time-sep">/</span><span id="nowDur">--:--</span></div>
+          </div>
+          <div class="progress" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="now-foot">
+            <div class="now-chips" id="nowChips"></div>
+            <div class="now-hint" id="nowHint"></div>
+          </div>
+        </article>
+
+        <article class="card adapters">
+          <div class="card-head">
+            <span class="eyebrow">受控引擎</span>
+            <span class="engine-mode">自动选择 · 约 400ms 探测</span>
+          </div>
+          <div class="adapter-list">
+            <div class="adapter-row" id="row-cdp">
+              <span class="a-dot" id="dot-cdp"></span>
+              <div class="a-main">
+                <div class="a-title"><span>浏览器精准控制</span><span class="a-active" id="active-cdp" hidden>生效中</span></div>
+                <div class="a-sub" id="sub-cdp">读取 HTML5 视频的真实进度与时长</div>
+              </div>
+              <div class="a-status" id="status-cdp">未启动</div>
+            </div>
+            <div class="adapter-row" id="row-mpv">
+              <span class="a-dot" id="dot-mpv"></span>
+              <div class="a-main">
+                <div class="a-title"><span>mpv · IPC</span><span class="a-active" id="active-mpv" hidden>生效中</span></div>
+                <div class="a-sub" id="sub-mpv">--input-ipc-server=/tmp/mpv-socket</div>
+              </div>
+              <div class="a-status" id="status-mpv">未检测到</div>
+            </div>
+            <div class="adapter-row" id="row-vlc">
+              <span class="a-dot" id="dot-vlc"></span>
+              <div class="a-main">
+                <div class="a-title"><span>VLC · 网页接口</span><span class="a-active" id="active-vlc" hidden>生效中</span></div>
+                <div class="a-sub" id="sub-vlc">http://127.0.0.1:8080/requests/status.json</div>
+              </div>
+              <div class="a-status" id="status-vlc">未开启</div>
+            </div>
+            <div class="adapter-row" id="row-keys">
+              <span class="a-dot" id="dot-keys"></span>
+              <div class="a-main">
+                <div class="a-title"><span>键盘 / 媒体键回退</span><span class="a-active" id="active-keys" hidden>生效中</span></div>
+                <div class="a-sub" id="sub-keys">无需播放器接口，向当前播放器发送快捷键</div>
+              </div>
+              <div class="a-status" id="status-keys">检查中</div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <aside class="col col-right">
+        <article class="card steps">
+          <div class="card-head">
+            <span class="eyebrow">三步开始</span>
+            <span class="mini-pill" id="browserRunPill" hidden>受控浏览器运行中</span>
+          </div>
+          <button class="primary-btn" id="launchBrowserBtn" type="button">
+            <svg class="ico"><use href="#i-browser"/></svg>
+            <span id="launchBrowserText">打开受控浏览器</span>
+            <svg class="ico arrow"><use href="#i-arrow-right"/></svg>
+          </button>
+          <div class="browser-note" id="browserNote">正在检查本机浏览器…</div>
+          <ol class="step-list">
+            <li>
+              <span class="step-no">1</span>
+              <div><b>在电脑上播放视频</b><p>点上方按钮，在弹出的独立浏览器窗口里打开视频网站并播放；首次使用需在该窗口登录。</p></div>
+            </li>
+            <li>
+              <span class="step-no">2</span>
+              <div><b>手机连接同一 Wi-Fi</b><p>打开幕控 App，它会自动发现这台电脑，点一下设备即可连接；也可以手动输入上方地址。</p></div>
+            </li>
+            <li>
+              <span class="step-no">3</span>
+              <div><b>开始盲操</b><p>超大按钮负责快退、快进、上一集、下一集；拖动顶部巨型进度条即可精准定位。</p></div>
+            </li>
+          </ol>
+        </article>
+
+        <article class="card permission" id="permissionCard">
+          <div class="perm-row">
+            <div class="perm-icon" id="permIcon"><svg class="ico"><use href="#i-shield"/></svg></div>
+            <div class="perm-text">
+              <b id="permTitle">辅助功能权限</b>
+              <p id="permDesc">正在检查系统权限…</p>
+            </div>
+            <div class="perm-actions" id="permActions"></div>
+          </div>
+        </article>
+
+        <article class="card logs">
+          <div class="card-head">
+            <span class="eyebrow">活动日志</span>
+            <span class="log-count" id="logCount">0 条</span>
+          </div>
+          <div class="log-list" id="logList"></div>
+          <div class="logs-foot">关闭窗口后幕控会留在系统托盘继续运行，不会中断手机控制。</div>
+        </article>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
