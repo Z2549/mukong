@@ -13,6 +13,18 @@
 
 ---
 
+## 下载（免编译）
+
+不打算自己构建的话，直接到 GitHub Releases 下载安装包：
+
+| 端 | 文件 | 说明 |
+| --- | --- | --- |
+| 安卓主控端 | [`mukong-android-1.0.0-release.apk`](https://github.com/Z2549/mukong/releases/download/v1.0.0/mukong-android-1.0.0-release.apk) | Android 8.0+，6.99 MB，本机 debug 证书签名可直接安装（另有 [`-debug.apk`](https://github.com/Z2549/mukong/releases/download/v1.0.0/mukong-android-1.0.0-debug.apk)） |
+| macOS 被控端 | [`MuKong-1.0.0-darwin-arm64.zip`](https://github.com/Z2549/mukong/releases/download/v1.0.0/MuKong-1.0.0-darwin-arm64.zip) | Apple Silicon，114.4 MB，解压得 `MuKong.app`（ad-hoc 签名，未公证） |
+| Windows 被控端 | [`MuKong-1.0.0-win32-x64.zip`](https://github.com/Z2549/mukong/releases/download/v1.0.0/MuKong-1.0.0-win32-x64.zip) | x64 免安装，151.9 MB，解压双击 `MuKong.exe` |
+
+> 下文路径里的 `release/` 是本地打包输出目录（已在 `.gitignore` 中忽略，不随仓库提交），与 Releases 里的文件逐一对应，SHA-256 见文末「发布产物与校验和」。
+
 ## 目录结构
 
 ```
@@ -37,7 +49,7 @@
 ├── docs/
 │   ├── protocol.md                  # 局域网协议 v1（发现、握手、State/Ack、命令）
 │   └── screenshots/                 # 手机端与桌面端运行截图
-└── release/                         # 已打好的安装产物（见文末校验和）
+└── release/                         # 本地打包输出（不提交；对应 GitHub Releases，见文末校验和）
     ├── android/mukong-android-1.0.0-release.apk   (+ -debug.apk)
     └── desktop/MuKong-1.0.0-darwin-arm64.zip / MuKong-1.0.0-win32-x64.zip
 ```
@@ -226,6 +238,8 @@ MUKONG_SHOT_DIR=/your/output/dir ./gradlew :app:testDebugUnitTest \
 ---
 
 ## 发布产物与校验和（v1.0.0）
+
+以下文件由 `scripts/package.js` 与 Gradle 生成到 `release/`（不入库），并同步上传到 [GitHub Releases v1.0.0](https://github.com/Z2549/mukong/releases/tag/v1.0.0)：
 
 | 产物 | 大小 | SHA-256 |
 | --- | --- | --- |
