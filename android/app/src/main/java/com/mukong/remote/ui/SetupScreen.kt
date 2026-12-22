@@ -124,6 +124,8 @@ fun SetupScreen(state: UiState, vm: RemoteViewModel, modifier: Modifier = Modifi
                     )
                 }
                 Spacer(Modifier.width(14.dp))
+                LinkModeSwitch(current = state.mode, onSelect = vm::setMode)
+                Spacer(Modifier.width(10.dp))
                 PillButton(
                     text = "手动连接",
                     onClick = { showManual = true },

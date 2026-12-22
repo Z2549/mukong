@@ -156,6 +156,31 @@ class ProtocolTest {
     }
 
     @Test
+    fun mediaStateParsesVolumeAndSupportsVolume() {
+        val full = MediaState.parse(
+            JSONObject("""{"hasMedia":true,"volume":63.6,"supports":{"volume":true,"timeline":true}}"""),
+            0L
+        )
+        assertEquals(64, full.volume)
+        assertTrue(full.supportsVolume)
+        assertTrue(full.supportsTimeline)
+
+        assertEquals(100, MediaState.parse(JSONObject("""{"hasMedia":true,"volume":130}"""), 0L).volume)
+        assertEquals(0, MediaState.parse(JSONObject("""{"hasMedia":true,"volume":-5}"""), 0L).volume)
+        assertEquals(42, MediaState.parse(JSONObject("""{"hasMedia":true,"volume":"42.4"}"""), 0L).volume)
+
+        // 无 volume（无视频）或显式 null：保持 null；非法数值同样视为未知
+        assertNull(MediaState.parse(JSONObject("""{"hasMedia":false,"volume":null}"""), 0L).volume)
+        assertNull(MediaState.parse(JSONObject("""{"hasMedia":true}"""), 0L).volume)
+        assertNull(MediaState.parse(JSONObject("""{"hasMedia":true,"volume":"abc"}"""), 0L).volume)
+        assertFalse(MediaState.parse(JSONObject("""{"hasMedia":true,"volume":50}"""), 0L).supportsVolume)
+        // supports.volume=true 但 volume=null（页面暂无视频）：支持标志与数值互相独立
+        val supportedOnly = MediaState.parse(JSONObject("""{"hasMedia":false,"volume":null,"supports":{"volume":true}}"""), 0L)
+        assertTrue(supportedOnly.supportsVolume)
+        assertNull(supportedOnly.volume)
+    }
+
+    @Test
     fun mediaStateSanitizesBadNumbersAndDefaults() {
         val m = MediaState.parse(JSONObject("""{"hasMedia":true,"duration":-5,"position":-3,"paused":false}"""), 0L)
         assertEquals(0.0, m.duration, 0.0)

@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mukong.remote.feedback.Feedback
 import com.mukong.remote.net.DeviceDiscovery
+import com.mukong.remote.net.ExtensionServer
+import com.mukong.remote.net.NetAddresses
 import com.mukong.remote.net.RemoteClient
 import com.mukong.remote.net.ServerEvent
 import com.mukong.remote.protocol.DiscoveredDevice
@@ -25,9 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class ConnectionPhase { SETUP, CONNECTING, CONNECTED, RECONNECTING }
+
+/** 连接方式：浏览器扩展（纯扩展，手机当服务端） / 电脑面板（旧版 Electron 被控端）。 */
+enum class LinkMode { EXTENSION, DESKTOP }
 
 data class UiState(
     val phase: ConnectionPhase = ConnectionPhase.SETUP,
@@ -40,10 +47,22 @@ data class UiState(
     val connectError: String? = null,
     val media: MediaState = MediaState.EMPTY,
     val stepSeconds: Int = Protocol.DEFAULT_STEP,
-    val speechEnabled: Boolean = true
+    val speechEnabled: Boolean = true,
+    /** UiState 缺省保持旧版“电脑面板”语义，方便旧测试/旧状态构造；ViewModel 会根据偏好显式设置。 */
+    val mode: LinkMode = LinkMode.DESKTOP,
+    /** 扩展模式：手机当前可被访问的 IPv4 地址（按 wlan 优先排序）。 */
+    val extAddresses: List<String> = emptyList(),
+    /** 扩展模式：本机 WebSocket 服务是否正在监听。 */
+    val extListening: Boolean = false,
+    /** 扩展模式：监听失败原因。 */
+    val extError: String? = null
 )
 
-class RemoteViewModel(application: Application) : AndroidViewModel(application) {
+class RemoteViewModel @JvmOverloads constructor(
+    application: Application,
+    /** 仅测试/截图用：false 时不启动监听、不扫描、不连网，只保留偏好读取。 */
+    private val autoStart: Boolean = true
+) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("mukong_prefs", Context.MODE_PRIVATE)
     private val feedback = Feedback(application)
@@ -52,6 +71,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
+    private var mode: LinkMode = LinkMode.DESKTOP
+
+    // 电脑面板（旧版）成员
     private var client: RemoteClient? = null
     private var attemptToken = 0
     private var targetHost: String? = null
@@ -59,10 +81,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var targetName: String = ""
     private var scanJob: Job? = null
     private var reconnectJob: Job? = null
+
+    // 浏览器扩展（新版）成员
+    private var extServer: ExtensionServer? = null
+    private var extAddressJob: Job? = null
+
+    // 共用
     private var lastBoundaryNotifyAt = 0L
     private var lastBoundaryWasBackward = true
     private var optimisticPausedUntil = 0L
     private var optimisticPositionUntil = 0L
+    private var optimisticVolumeUntil = 0L
 
     private val deviceName: String =
         (Build.MODEL ?: "安卓手机").trim().ifBlank { "安卓手机" }.take(40)
@@ -73,10 +102,70 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         feedback.setSpeechEnabled(savedSpeech)
         _uiState.value = UiState(stepSeconds = savedStep, speechEnabled = savedSpeech)
 
+        if (autoStart) {
+            val savedMode = prefs.getString("link_mode", "extension").orEmpty()
+            if (savedMode == "desktop") {
+                enterDesktopMode(autoConnect = true)
+            } else {
+                enterExtensionMode()
+            }
+        }
+    }
+
+    /* ── 模式切换与生命周期 ─────────────────── */
+
+    private fun enterExtensionMode() {
+        mode = LinkMode.EXTENSION
+        stopScanning()
+        reconnectJob?.cancel()
+        reconnectJob = null
+        attemptToken++
+        client?.close()
+        client = null
+        targetHost = null
+        optimisticPausedUntil = 0L
+        optimisticPositionUntil = 0L
+        optimisticVolumeUntil = 0L
+        _uiState.update {
+            it.copy(
+                mode = LinkMode.EXTENSION,
+                phase = ConnectionPhase.SETUP,
+                devices = emptyList(),
+                scanning = false,
+                connectingName = "",
+                connectingAddress = "",
+                connectedName = "",
+                connectedHost = "",
+                connectError = null,
+                media = MediaState.EMPTY,
+                extListening = extServer?.listening == true
+            )
+        }
+        startExtensionServer()
+        startAddressRefresh()
+    }
+
+    private fun enterDesktopMode(autoConnect: Boolean) {
+        mode = LinkMode.DESKTOP
+        stopExtensionServer()
+        _uiState.update {
+            it.copy(
+                mode = LinkMode.DESKTOP,
+                phase = ConnectionPhase.SETUP,
+                connectingName = "",
+                connectingAddress = "",
+                connectedName = "",
+                connectedHost = "",
+                connectError = null,
+                media = MediaState.EMPTY,
+                extError = null,
+                extListening = false
+            )
+        }
         val savedHost = prefs.getString("host", "").orEmpty()
         val savedPort = prefs.getInt("port", Protocol.HTTP_PORT)
         val savedName = prefs.getString("name", "").orEmpty()
-        if (savedHost.isNotBlank() && savedPort in 1..65535) {
+        if (autoConnect && savedHost.isNotBlank() && savedPort in 1..65535) {
             // 自动连接上次的电脑；失败后回到设备选择页并自动扫描
             targetHost = savedHost
             targetPort = savedPort
@@ -94,7 +183,135 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /* ── 扫描与连接管理 ─────────────────── */
+    /** 顶部“浏览器扩展 / 电脑面板”切换（仅未连接时可用）。 */
+    fun setMode(target: LinkMode) {
+        if (target == mode) return
+        if (_uiState.value.phase != ConnectionPhase.SETUP) return
+        feedback.tick()
+        if (target == LinkMode.EXTENSION) {
+            prefs.edit().putString("link_mode", "extension").apply()
+            enterExtensionMode()
+        } else {
+            prefs.edit().putString("link_mode", "desktop").apply()
+            enterDesktopMode(autoConnect = false)
+        }
+    }
+
+    /* ── 扩展模式：本机 WebSocket 服务 ────────── */
+
+    private fun startExtensionServer() {
+        if (mode != LinkMode.EXTENSION) return
+        val existing = extServer
+        if (existing != null && existing.listening) {
+            _uiState.update { it.copy(extListening = true, extError = null) }
+            refreshExtAddresses()
+            return
+        }
+        val server = existing ?: ExtensionServer(
+            requestedPort = Protocol.HTTP_PORT,
+            phoneName = deviceName,
+            version = Protocol.APP_VERSION,
+            now = { SystemClock.elapsedRealtime() },
+            listener = object : ExtensionServer.Listener {
+                override fun onEvent(event: ServerEvent) {
+                    viewModelScope.launch(Dispatchers.Main.immediate) {
+                        if (mode == LinkMode.EXTENSION) handleEvent(event)
+                    }
+                }
+
+                override fun onClosed(reason: String?) {
+                    viewModelScope.launch(Dispatchers.Main.immediate) {
+                        if (mode == LinkMode.EXTENSION) handleExtensionClosed(reason)
+                    }
+                }
+            }
+        ).also { extServer = it }
+
+        if (server.start()) {
+            _uiState.update { it.copy(extListening = true, extError = null) }
+            refreshExtAddresses()
+        } else {
+            val why = server.lastError ?: "端口被占用"
+            _uiState.update {
+                it.copy(
+                    extListening = false,
+                    extAddresses = emptyList(),
+                    extError = "无法监听 ${Protocol.HTTP_PORT} 端口（$why）。请关闭占用该端口的应用后点「开始监听」重试。"
+                )
+            }
+        }
+    }
+
+    private fun stopExtensionServer() {
+        extAddressJob?.cancel()
+        extAddressJob = null
+        val s = extServer
+        extServer = null
+        runCatching { s?.stop() }
+        _uiState.update { it.copy(extListening = false) }
+    }
+
+    private fun startAddressRefresh() {
+        extAddressJob?.cancel()
+        extAddressJob = viewModelScope.launch {
+            while (isActive) {
+                delay(2500)
+                if (mode != LinkMode.EXTENSION) break
+                if (_uiState.value.phase == ConnectionPhase.SETUP) refreshExtAddresses()
+            }
+        }
+    }
+
+    fun refreshExtAddresses() {
+        if (mode != LinkMode.EXTENSION) return
+        viewModelScope.launch {
+            val addrs = withContext(Dispatchers.IO) { NetAddresses.localIpv4() }
+            if (mode == LinkMode.EXTENSION && addrs != _uiState.value.extAddresses) {
+                _uiState.update { it.copy(extAddresses = addrs) }
+            }
+        }
+    }
+
+    /** 扩展配对页：监听已停止时点“开始监听”。 */
+    fun startExtensionListening() {
+        if (mode != LinkMode.EXTENSION) return
+        feedback.tick()
+        startExtensionServer()
+        startAddressRefresh()
+    }
+
+    private fun handleExtensionWelcome(event: ServerEvent.Welcome) {
+        val previous = _uiState.value.phase
+        if (previous == ConnectionPhase.CONNECTED) return // 同一会话重复 hello，不重复播报
+        val name = event.serverName.ifBlank { "浏览器扩展" }
+        optimisticPausedUntil = 0L
+        optimisticPositionUntil = 0L
+        optimisticVolumeUntil = 0L
+        _uiState.update {
+            it.copy(
+                phase = ConnectionPhase.CONNECTED,
+                connectedName = name,
+                connectedHost = event.remote.ifBlank { "局域网直连" },
+                connectError = null,
+                extError = null,
+                media = event.state ?: MediaState.EMPTY
+            )
+        }
+        feedback.connected()
+        feedback.speak(if (previous == ConnectionPhase.RECONNECTING) "已重新连接" else "已连接$name")
+    }
+
+    private fun handleExtensionClosed(reason: String?) {
+        val phase = _uiState.value.phase
+        if (phase == ConnectionPhase.CONNECTED) {
+            _uiState.update { it.copy(phase = ConnectionPhase.RECONNECTING) }
+            feedback.disconnected()
+            feedback.speak("连接已断开，正在重连")
+        }
+        // 其余阶段（已在重连 / 等待连接）：服务端仍在监听，等扩展自动重连即可
+    }
+
+    /* ── 电脑面板（旧版）：扫描与连接管理 ─────── */
 
     private fun startScanning(clear: Boolean) {
         scanJob?.cancel()
@@ -162,6 +379,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             is ServerEvent.Welcome -> {
+                if (mode == LinkMode.EXTENSION) {
+                    handleExtensionWelcome(event)
+                    return
+                }
                 val previous = _uiState.value.phase
                 if (previous != ConnectionPhase.CONNECTED) {
                     val host = targetHost.orEmpty()
@@ -176,6 +397,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     stopScanning()
                     optimisticPausedUntil = 0L
                     optimisticPositionUntil = 0L
+                    optimisticVolumeUntil = 0L
                     _uiState.update {
                         it.copy(
                             phase = ConnectionPhase.CONNECTED,
@@ -215,12 +437,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val now = SystemClock.elapsedRealtime()
         val holdPaused = now < optimisticPausedUntil && previous.paused != null
         val holdPosition = now < optimisticPositionUntil && previous.timelineKnown && incoming.timelineKnown
-        if (!holdPaused && !holdPosition) return incoming
+        val holdVolume = now < optimisticVolumeUntil && previous.volume != null && incoming.volume != null
+        if (!holdPaused && !holdPosition && !holdVolume) return incoming
         var merged = incoming
         if (holdPaused) merged = merged.copy(paused = previous.paused)
         if (holdPosition) {
             merged = merged.copy(position = previous.position, receivedAtElapsedMs = previous.receivedAtElapsedMs)
         }
+        if (holdVolume) merged = merged.copy(volume = previous.volume)
         return merged
     }
 
@@ -291,15 +515,17 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // 设备选择页
+    // 设备选择页（电脑面板模式）
 
     fun connectToDevice(device: DiscoveredDevice) {
+        if (mode != LinkMode.DESKTOP) return
         if (_uiState.value.phase != ConnectionPhase.SETUP) return
         feedback.tick()
         connectToAddress(device.host, device.port, device.name)
     }
 
     fun connectManual(address: ManualAddress) {
+        if (mode != LinkMode.DESKTOP) return
         if (_uiState.value.phase != ConnectionPhase.SETUP) return
         feedback.tick()
         connectToAddress(address.host, address.port, address.host)
@@ -339,10 +565,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 scanning = false
             )
         }
-        startScanning(clear = true)
+        if (mode == LinkMode.DESKTOP) startScanning(clear = true)
     }
 
     fun restartScan() {
+        if (mode != LinkMode.DESKTOP) return
         if (_uiState.value.phase != ConnectionPhase.SETUP) return
         feedback.tick()
         _uiState.update { it.copy(devices = emptyList(), scanning = true, connectError = null) }
@@ -350,7 +577,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearConnectError() {
-        _uiState.update { it.copy(connectError = null) }
+        _uiState.update { it.copy(connectError = null, extError = null) }
     }
 
     // 断线覆盖层 / 主动断开
@@ -358,12 +585,43 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun reconnectNow() {
         if (_uiState.value.phase != ConnectionPhase.RECONNECTING) return
         feedback.tick()
+        if (mode == LinkMode.EXTENSION) {
+            val listening = extServer?.listening == true
+            if (!listening) {
+                startExtensionServer()
+                startAddressRefresh()
+            } else {
+                feedback.speak("等待浏览器扩展自动重连")
+            }
+            return
+        }
         reconnectJob?.cancel()
         reconnectJob = null
         openSocket()
     }
 
     fun disconnectToSetup() {
+        if (mode == LinkMode.EXTENSION) {
+            // 扩展模式：真正断开需要停止监听，否则扩展会立刻重连回来
+            stopExtensionServer()
+            optimisticPausedUntil = 0L
+            optimisticPositionUntil = 0L
+            optimisticVolumeUntil = 0L
+            _uiState.update {
+                it.copy(
+                    phase = ConnectionPhase.SETUP,
+                    connectedName = "",
+                    connectedHost = "",
+                    connectError = null,
+                    extError = null,
+                    extListening = false,
+                    media = MediaState.EMPTY
+                )
+            }
+            feedback.tick()
+            refreshExtAddresses()
+            return
+        }
         attemptToken++
         reconnectJob?.cancel()
         reconnectJob = null
@@ -410,6 +668,26 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /* ── 指令下发（按模式选择传输层） ───────────── */
+
+    private fun sendPlayPauseCmd(): Boolean =
+        if (mode == LinkMode.EXTENSION) extServer?.sendPlayPause() == true else client?.sendPlayPause() == true
+
+    private fun sendSeekRelCmd(delta: Double): Boolean =
+        if (mode == LinkMode.EXTENSION) extServer?.sendSeekRelative(delta) == true else client?.sendSeekRelative(delta) == true
+
+    private fun sendSeekAbsCmd(position: Double): Boolean =
+        if (mode == LinkMode.EXTENSION) extServer?.sendSeekAbsolute(position) == true else client?.sendSeekAbsolute(position) == true
+
+    private fun sendPrevCmd(): Boolean =
+        if (mode == LinkMode.EXTENSION) extServer?.sendPrev() == true else client?.sendPrev() == true
+
+    private fun sendNextCmd(): Boolean =
+        if (mode == LinkMode.EXTENSION) extServer?.sendNext() == true else client?.sendNext() == true
+
+    private fun sendVolumeAbsCmd(level: Double): Boolean =
+        if (mode == LinkMode.EXTENSION) extServer?.sendVolumeAbsolute(level) == true else client?.sendVolumeAbsolute(level) == true
+
     /* ── 盲操指令 ───────────────────────── */
 
     fun playPause() {
@@ -429,7 +707,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(media = m.copy(paused = targetPaused, receivedAtElapsedMs = now)) }
         feedback.press()
         feedback.speak(if (targetPaused) "暂停" else "播放")
-        client?.sendPlayPause()
+        sendPlayPauseCmd()
     }
 
     /**
@@ -469,7 +747,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 if (deltaSeconds < 0) "快退 ${speakSeconds(deltaSeconds)}" else "快进 ${speakSeconds(deltaSeconds)}"
             )
         }
-        client?.sendSeekRelative(deltaSeconds)
+        sendSeekRelCmd(deltaSeconds)
     }
 
     /** 时间轴绝对定位（已知时长）。announce=true 用于松手/点击落点，false 用于拖动预览。 */
@@ -493,7 +771,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             feedback.press()
             feedback.speak("定位到 ${speakTime(target)}")
         }
-        client?.sendSeekAbsolute(target)
+        sendSeekAbsCmd(target)
     }
 
     /** 时间轴未知（键盘模式）时，盲拖产生的相对快进/快退增量。 */
@@ -503,7 +781,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val m = st.media
         if (!m.hasMedia || !m.supportsSeekRel) return
         if (abs(deltaSeconds) < 0.05) return
-        client?.sendSeekRelative(deltaSeconds)
+        sendSeekRelCmd(deltaSeconds)
     }
 
     /** 相对盲拖松手后的总结果播报。 */
@@ -520,6 +798,36 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** 音量条：绝对设音量 0–100（百分比）。松手落点 announce=true 播报并发送。 */
+    fun setVolume(level: Double, announce: Boolean = true) {
+        val st = _uiState.value
+        if (st.phase != ConnectionPhase.CONNECTED) return
+        val m = st.media
+        if (!m.hasMedia || !m.supportsVolume || m.volume == null) {
+            if (announce) {
+                feedback.boundary()
+                feedback.speak(
+                    when {
+                        !m.hasMedia -> "还无法控制视频"
+                        !m.supportsVolume -> "当前受控方式不支持调节音量"
+                        else -> "暂时无法调节音量"
+                    }
+                )
+            }
+            return
+        }
+        val target = level.coerceIn(Protocol.VOLUME_MIN.toDouble(), Protocol.VOLUME_MAX.toDouble())
+        val rounded = target.roundToInt()
+        val now = SystemClock.elapsedRealtime()
+        optimisticVolumeUntil = now + 650
+        _uiState.update { it.copy(media = m.copy(volume = rounded)) }
+        if (announce) {
+            feedback.tick()
+            feedback.speak("音量 $rounded")
+        }
+        sendVolumeAbsCmd(target)
+    }
+
     fun prevEpisode() = stepEpisode(previous = true)
 
     fun nextEpisode() = stepEpisode(previous = false)
@@ -534,7 +842,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         }
         feedback.doublePulse()
         feedback.speak(if (previous) "上一集" else "下一集")
-        if (previous) client?.sendPrev() else client?.sendNext()
+        if (previous) sendPrevCmd() else sendNextCmd()
     }
 
     fun dragStart() = feedback.softTick()
@@ -554,8 +862,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         attemptToken++
         reconnectJob?.cancel()
         scanJob?.cancel()
+        extAddressJob?.cancel()
+        extAddressJob = null
         client?.close()
         client = null
+        extServer?.stop()
+        extServer = null
         feedback.shutdown()
     }
 }

@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "幕控 MuKong · 浏览器被控端",
+  "short_name": "幕控",
+  "version": "2.0.0",
+  "description": "安卓「幕控」主控端的浏览器被控端：局域网接收手机指令，控制浏览器里的 HTML5 视频（播放/暂停、快进快退、进度定位、上一集/下一集）。",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "tabs", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "幕控 MuKong",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle",
+      "js": ["content.js"]
+    }
+  ]
+}

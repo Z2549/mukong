@@ -49,8 +49,9 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage(File(outDir, "$name.png"))
     }
 
+    /** 截图只渲染传入的 UiState：不启动监听/扫描，避免测试间抢占端口与遗留线程。 */
     private fun vm(): RemoteViewModel =
-        RemoteViewModel(ApplicationProvider.getApplicationContext<Application>())
+        RemoteViewModel(ApplicationProvider.getApplicationContext<Application>(), autoStart = false)
 
     private fun setScreen(content: @Composable () -> Unit) {
         compose.setContent {
@@ -73,6 +74,8 @@ class ScreenshotTest {
         supportsSeekAbs = true,
         supportsPrevNext = false,
         supportsTimeline = true,
+        volume = 62,
+        supportsVolume = true,
         receivedAtElapsedMs = SystemClock.elapsedRealtime(),
         rev = 12
     )
@@ -144,7 +147,13 @@ class ScreenshotTest {
             phase = ConnectionPhase.CONNECTED,
             connectedName = "书房台式机",
             connectedHost = "192.168.31.40",
-            media = playingBrowser().copy(paused = true, source = "vlc", sourceLabel = "VLC 播放器"),
+            media = playingBrowser().copy(
+                paused = true,
+                source = "vlc",
+                sourceLabel = "VLC 播放器",
+                supportsVolume = false,
+                volume = 62
+            ),
             stepSeconds = 30,
             speechEnabled = true
         )
@@ -230,6 +239,104 @@ class ScreenshotTest {
             ConnectingOverlay(state = state, onCancel = {})
         }
         shoot("09-connecting-overlay")
+    }
+
+    // ── 浏览器扩展模式（v2.0.0）────────────────
+
+    @Test
+    fun extensionPairReady() {
+        val model = vm()
+        val state = UiState(
+            phase = ConnectionPhase.SETUP,
+            mode = LinkMode.EXTENSION,
+            extListening = true,
+            extAddresses = listOf("192.168.31.22", "10.24.8.5")
+        )
+        setScreen { MuKongApp(state = state, vm = model) }
+        shoot("11-extension-pair-ready")
+    }
+
+    @Test
+    fun extensionPairNoWifi() {
+        val model = vm()
+        val state = UiState(
+            phase = ConnectionPhase.SETUP,
+            mode = LinkMode.EXTENSION,
+            extListening = true,
+            extAddresses = emptyList()
+        )
+        setScreen { MuKongApp(state = state, vm = model) }
+        shoot("12-extension-pair-no-address")
+    }
+
+    @Test
+    fun extensionPairListenError() {
+        val model = vm()
+        val state = UiState(
+            phase = ConnectionPhase.SETUP,
+            mode = LinkMode.EXTENSION,
+            extListening = false,
+            extAddresses = emptyList(),
+            extError = "无法监听 8765 端口（Address already in use）。请关闭占用该端口的应用后点「开始监听」重试。"
+        )
+        setScreen { MuKongApp(state = state, vm = model) }
+        shoot("13-extension-pair-listen-error")
+    }
+
+    @Test
+    fun extensionConnected() {
+        val model = vm()
+        val media = playingBrowser().copy(
+            source = "extension",
+            sourceLabel = "浏览器扩展",
+            title = "【幕后纪录】第 12 集 大结局",
+            detail = "www.bilibili.com"
+        )
+        val state = UiState(
+            phase = ConnectionPhase.CONNECTED,
+            mode = LinkMode.EXTENSION,
+            connectedName = "Chrome 扩展",
+            connectedHost = "192.168.31.22:53124",
+            media = media,
+            stepSeconds = 10,
+            speechEnabled = true
+        )
+        setScreen { MuKongApp(state = state, vm = model) }
+        shoot("14-extension-connected")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w640dp-h320dp-land-xxhdpi")
+    fun extensionPairCompact() {
+        val model = vm()
+        val state = UiState(
+            phase = ConnectionPhase.SETUP,
+            mode = LinkMode.EXTENSION,
+            extListening = true,
+            extAddresses = listOf("192.168.31.22")
+        )
+        setScreen { MuKongApp(state = state, vm = model) }
+        shoot("15-extension-pair-compact-640x320")
+    }
+
+    @Test
+    fun extensionReconnecting() {
+        val model = vm()
+        val media = playingBrowser().copy(source = "extension", sourceLabel = "浏览器扩展")
+        val connected = UiState(
+            phase = ConnectionPhase.CONNECTED,
+            mode = LinkMode.EXTENSION,
+            connectedName = "Chrome 扩展",
+            connectedHost = "192.168.31.22:53124",
+            media = media,
+            stepSeconds = 10
+        )
+        val reconnecting = connected.copy(phase = ConnectionPhase.RECONNECTING)
+        setScreen {
+            ConnectedScreen(state = connected, vm = model, modifier = Modifier.fillMaxSize())
+            ReconnectingOverlay(state = reconnecting, onReconnectNow = {}, onDisconnect = {})
+        }
+        shoot("16-extension-reconnecting-overlay")
     }
 
     @Test

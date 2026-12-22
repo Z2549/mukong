@@ -19,7 +19,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.mukong.remote.LinkMode
 import com.mukong.remote.UiState
+import com.mukong.remote.protocol.Protocol
 
 /** 正在连接电脑时的全屏覆盖层。 */
 @Composable
@@ -78,7 +80,8 @@ fun ReconnectingOverlay(
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val name = state.connectedName.ifBlank { state.connectedHost.ifBlank { "电脑" } }
+    val ext = state.mode == LinkMode.EXTENSION
+    val name = state.connectedName.ifBlank { if (ext) "浏览器扩展" else state.connectedHost.ifBlank { "电脑" } }
     Box(
         modifier = modifier.fillMaxSize().background(P.Bg.copy(alpha = 0.955f)).blockTouches(),
         contentAlignment = Alignment.Center
@@ -87,11 +90,16 @@ fun ReconnectingOverlay(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadarPulse(size = 52.dp, color = P.Amber, active = true)
                 Spacer(Modifier.width(14.dp))
-                Text("连接已断开", color = P.TextPrimary, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                Text(
+                    text = if (ext) "与浏览器的连接已断开" else "连接已断开",
+                    color = P.TextPrimary,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Black
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "正在自动重连「$name」…",
+                text = if (ext) "正在等待浏览器扩展自动重连「$name」…" else "正在自动重连「$name」…",
                 color = P.TextSecondary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -99,7 +107,21 @@ fun ReconnectingOverlay(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 460.dp)
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(8.dp))
+            if (ext) {
+                Text(
+                    text = "手机仍在监听 ${Protocol.HTTP_PORT} 端口，扩展连上后自动恢复",
+                    color = P.TextMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 460.dp)
+                )
+                Spacer(Modifier.height(14.dp))
+            } else {
+                Spacer(Modifier.height(18.dp))
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -111,16 +133,16 @@ fun ReconnectingOverlay(
                     height = 52.dp,
                     fontSize = 19.sp,
                     minWidth = 170.dp,
-                    desc = "立即重新连接电脑"
+                    desc = if (ext) "让浏览器扩展立即重新连接" else "立即重新连接电脑"
                 )
                 PillButton(
-                    text = "断开连接",
+                    text = if (ext) "停止等待" else "断开连接",
                     onClick = onDisconnect,
                     style = PillStyle.Ghost,
                     height = 52.dp,
                     fontSize = 19.sp,
                     minWidth = 150.dp,
-                    desc = "断开并回到设备选择"
+                    desc = if (ext) "停止等待并回到扩展配对页" else "断开并回到设备选择"
                 )
             }
         }

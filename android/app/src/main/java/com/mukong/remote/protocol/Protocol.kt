@@ -3,10 +3,11 @@ package com.mukong.remote.protocol
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** 幕控协议常量与纯 Kotlin 解析逻辑（可被 JVM 单元测试覆盖）。 */
 object Protocol {
-    const val APP_VERSION = "1.0.0"
+    const val APP_VERSION = "2.0.0"
     const val HTTP_PORT = 8765
     const val DISCOVERY_PORT = 8766
     const val WS_PATH = "/ws"
@@ -17,6 +18,11 @@ object Protocol {
     const val ACTION_SEEK_ABS = "seek_abs"
     const val ACTION_PREV = "prev"
     const val ACTION_NEXT = "next"
+    const val ACTION_VOLUME_ABS = "volume_abs"
+
+    /** 音量取值范围（百分比 0–100）。 */
+    const val VOLUME_MIN = 0
+    const val VOLUME_MAX = 100
 
     val STEPS = intArrayOf(5, 10, 30)
     const val DEFAULT_STEP = 10
@@ -56,6 +62,10 @@ data class MediaState(
     val supportsSeekAbs: Boolean = false,
     val supportsPrevNext: Boolean = false,
     val supportsTimeline: Boolean = false,
+    /** 被控端音量百分比 0–100；未知或不支持调节时为 null。 */
+    val volume: Int? = null,
+    /** 被控端是否支持音量调节（支持时手机端显示并启用音量条）。 */
+    val supportsVolume: Boolean = false,
     val receivedAtElapsedMs: Long = 0L,
     val rev: Long = 0L
 ) {
@@ -85,6 +95,15 @@ data class MediaState(
                 obj.isNull("paused") -> null
                 else -> obj.optBoolean("paused", false)
             }
+            val volume: Int? = when {
+                !obj.has("volume") || obj.isNull("volume") -> null
+                else -> {
+                    val raw = obj.optDouble("volume", Double.NaN)
+                    if (raw.isFinite()) {
+                        raw.coerceIn(Protocol.VOLUME_MIN.toDouble(), Protocol.VOLUME_MAX.toDouble()).roundToInt()
+                    } else null
+                }
+            }
             return MediaState(
                 source = obj.optString("source", "none"),
                 sourceLabel = obj.optString("sourceLabel", ""),
@@ -98,6 +117,8 @@ data class MediaState(
                 supportsSeekAbs = supports?.optBoolean("seekAbs", false) ?: false,
                 supportsPrevNext = supports?.optBoolean("prevNext", false) ?: false,
                 supportsTimeline = supports?.optBoolean("timeline", false) ?: false,
+                volume = volume,
+                supportsVolume = supports?.optBoolean("volume", false) ?: false,
                 receivedAtElapsedMs = elapsedNow,
                 rev = obj.optLong("rev", 0L)
             )

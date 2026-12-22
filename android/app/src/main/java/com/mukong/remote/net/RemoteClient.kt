@@ -17,7 +17,13 @@ import java.util.concurrent.atomic.AtomicReference
 
 sealed interface ServerEvent {
     data object Opened : ServerEvent
-    data class Welcome(val serverName: String, val platform: String, val state: MediaState?) : ServerEvent
+    data class Welcome(
+        val serverName: String,
+        val platform: String,
+        val state: MediaState?,
+        /** 被控端来源 IP（扩展模式下是浏览器所在电脑的局域网地址）。 */
+        val remote: String = ""
+    ) : ServerEvent
     data class State(val state: MediaState) : ServerEvent
     data class AckEvent(val ack: Ack) : ServerEvent
     data class ErrorEvent(val code: String, val message: String) : ServerEvent
@@ -139,13 +145,26 @@ class RemoteClient(
 
     fun sendNext(): Boolean = sendCommand(Protocol.ACTION_NEXT)
 
-    private fun sendCommand(action: String, delta: Double? = null, position: Double? = null): Boolean {
+    /** 设置音量（百分比 0–100，超出范围夹紧）。 */
+    fun sendVolumeAbsolute(level: Double): Boolean =
+        sendCommand(
+            Protocol.ACTION_VOLUME_ABS,
+            level = level.coerceIn(Protocol.VOLUME_MIN.toDouble(), Protocol.VOLUME_MAX.toDouble())
+        )
+
+    private fun sendCommand(
+        action: String,
+        delta: Double? = null,
+        position: Double? = null,
+        level: Double? = null
+    ): Boolean {
         val msg = JSONObject()
             .put("type", "cmd")
             .put("id", "c-${SystemClock.elapsedRealtime()}-${counter.incrementAndGet()}")
             .put("action", action)
         if (delta != null) msg.put("delta", delta)
         if (position != null) msg.put("position", position)
+        if (level != null) msg.put("level", level)
         return sendRaw(msg.toString())
     }
 

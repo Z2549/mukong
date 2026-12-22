@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mukong.remote.ui.ConnectedScreen
 import com.mukong.remote.ui.ConnectingOverlay
+import com.mukong.remote.ui.ExtensionPairScreen
 import com.mukong.remote.ui.MuKongTheme
 import com.mukong.remote.ui.P
 import com.mukong.remote.ui.ReconnectingOverlay
@@ -78,7 +79,10 @@ fun MuKongApp(state: UiState, vm: RemoteViewModel) {
             .displayCutoutPadding()
     ) {
         when (state.phase) {
-            ConnectionPhase.SETUP -> SetupScreen(state = state, vm = vm, modifier = Modifier.fillMaxSize())
+            ConnectionPhase.SETUP -> when (state.mode) {
+                LinkMode.EXTENSION -> ExtensionPairScreen(state = state, vm = vm, modifier = Modifier.fillMaxSize())
+                LinkMode.DESKTOP -> SetupScreen(state = state, vm = vm, modifier = Modifier.fillMaxSize())
+            }
 
             ConnectionPhase.CONNECTING -> {
                 SetupScreen(state = state, vm = vm, modifier = Modifier.fillMaxSize())

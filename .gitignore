@@ -16,3 +16,8 @@ android/app/build/
 android/local.properties
 android/.idea/
 *.iml
+
+# v2：扩展端测试缓存与截图
+.cache/
+extension/.shots/
+extension/node_modules/
