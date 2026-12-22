@@ -379,7 +379,7 @@ async function main() {
     const phone = await phoneSrv.waitConnection();
     const hello = await phone.waitFor((m) => m.type === 'hello', { label: 'hello 消息' });
     assert.equal(hello.client, 'extension');
-    assert.equal(hello.version, '2.0.0');
+    assert.equal(hello.version, '2.0.1');
     assert.ok(/Chrome|Edge|扩展/.test(hello.name), 'hello.name 应包含浏览器扩展名称：' + hello.name);
     info('hello:', JSON.stringify(hello));
 
@@ -469,11 +469,20 @@ async function main() {
     assert.equal(r.state.paused, true);
     const pausePos = r.state.position;
     info('暂停在', pausePos);
+    phone.clear();
     await sleep(3200);
-    const afterPause = await phone.waitFor((m) => m.type === 'state' && m.state, { label: '暂停后心跳 state', timeoutMs: 5000 });
-    assert.ok(Math.abs(afterPause.state.position - pausePos) < 0.06, '暂停后位置不应前进');
-    assert.equal(afterPause.state.paused, true);
-    info('暂停 3.2 秒后位置仍为', afterPause.state.position);
+    // 暂停且状态未变化时不再周期性重发（服务端按签名去重），直接查页面真实位置
+    const extraStates = phone.messages.filter((m) => m.type === 'state').length;
+    assert.equal(extraStates, 0, '暂停且无变化时不应重复推送 state，实际 ' + extraStates);
+    const pausePages = await fetchJson(`http://127.0.0.1:${cdpPort}/json/list`);
+    const pausePage = pausePages.find((t) => t.type === 'page' && /\/video\.html/.test(t.url));
+    const pauseCdp = await cdpConnect(pausePage.webSocketDebuggerUrl, 'pause-page');
+    const afterPausePos = await evalIn(pauseCdp, 'document.querySelector("video").currentTime');
+    const afterPausePaused = await evalIn(pauseCdp, 'document.querySelector("video").paused');
+    pauseCdp.close();
+    assert.equal(afterPausePaused, true, '页面视频应保持暂停');
+    assert.ok(Math.abs(afterPausePos - pausePos) < 0.06, '暂停后位置不应前进，实际 ' + afterPausePos);
+    info('暂停 3.2 秒后页面位置仍为', afterPausePos, '（无重复 state 推送）');
 
     // 8b) 音量条：绝对设置 volume_abs（非整数四舍五入 / 0 静音 / 超界夹紧到 100）
     r = await command('volume_abs', { level: 37.6 });
@@ -590,7 +599,7 @@ async function main() {
     })();
     const hello2 = await phone2.waitFor((m) => m.type === 'hello', { label: '重连 hello' });
     assert.equal(hello2.client, 'extension');
-    phone2.send({ type: 'welcome', session: 's-e2e-2', server: { name: '测试手机', platform: 'android', version: '2.0.0' } });
+    phone2.send({ type: 'welcome', session: 's-e2e-2', server: { name: '测试手机', platform: 'android', version: '2.0.1' } });
     const stRe = await phone2.waitFor((m) => m.type === 'state' && m.state && m.state.hasMedia === true, {
       label: '重连后的 state',
       timeoutMs: 8000,

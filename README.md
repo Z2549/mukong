@@ -5,6 +5,8 @@
 
 **v2.0.0 新增「纯扩展」模式**：电脑上不用装任何桌面软件——安卓端自己监听 `8765` 端口当服务端，Chrome / Edge 浏览器里装一个 MV3 扩展作为被控端反向连手机，直接控制网页里的 HTML5 `<video>`。手机端主控页也同步换新：顶部信息条不变，第一行四个大按钮「上一集 / 快退 / 快进 / 下一集」（去掉播放/暂停键），第二行一条很矮的音量条，音量条与第三行进度条之间是小号进度时间。
 
+**v2.0.1 修复「扩展模式操控反应慢、延迟约 5 秒、吞操作」**：根因是手机端在主线程同步调用语音播报、振动和 WebSocket 发送，任一卡顿都会阻塞主线程（Android 输入分发约 5 秒超时后直接丢弃触控事件）；同时扩展端状态去重失效导致重复推送、反复全量扫描页面 DOM。现在手机端语音 / 振动 / 指令发送全部移到独立后台线程，并改为**先发指令、后给反馈**；扩展端状态签名排除每次都会变的 `serverTime`、状态推送合并去重且丢弃过时快照，页面暂停时上报间隔由 2.5 秒放宽到 8 秒、减少全量扫描。详见下文「v2.0.1 延迟与吞操作修复」。
+
 | 浏览器扩展模式 · 主控页 | 电脑面板模式 · 主控页 | 小屏 640×320dp | 扩展配对页 |
 | --- | --- | --- | --- |
 | ![扩展模式主控页](docs/screenshots/android/14-extension-connected.png) | ![主控页](docs/screenshots/android/04-connected-playing.png) | ![小屏](docs/screenshots/android/06-connected-compact-640x320.png) | ![配对页](docs/screenshots/android/11-extension-pair-ready.png) |
@@ -22,9 +24,9 @@
 
 | 端 | 文件 | 说明 |
 | --- | --- | --- |
-| 安卓主控端 | [`mukong-android-2.0.0-release.apk`](https://github.com/Z2549/mukong/releases/download/v2.0.0/mukong-android-2.0.0-release.apk) | Android 8.0+，6.70 MB，本机 debug 证书签名可直接安装（另有 [`-debug.apk`](https://github.com/Z2549/mukong/releases/download/v2.0.0/mukong-android-2.0.0-debug.apk)，9.95 MB） |
-| 浏览器扩展被控端（Chrome / Edge） | [`mukong-extension-2.0.0.zip`](https://github.com/Z2549/mukong/releases/download/v2.0.0/mukong-extension-2.0.0.zip) | 60.2 KB，解压得 `mukong-extension/`，在 `chrome://extensions` 或 `edge://extensions` 开启开发者模式后「加载已解压的扩展程序」 |
-| 桌面被控端（旧版 · 电脑面板模式） | 仍见 [v1.0.0 Release](https://github.com/Z2549/mukong/releases/tag/v1.0.0) | macOS / Windows 免安装包，配合手机端「电脑面板」模式使用；v2.0.0 未改动桌面端代码 |
+| 安卓主控端 | [`mukong-android-2.0.1-release.apk`](https://github.com/Z2549/mukong/releases/download/v2.0.1/mukong-android-2.0.1-release.apk) | Android 8.0+，6.70 MB，本机 debug 证书签名可直接安装（另有 [`-debug.apk`](https://github.com/Z2549/mukong/releases/download/v2.0.1/mukong-android-2.0.1-debug.apk)，9.78 MB） |
+| 浏览器扩展被控端（Chrome / Edge） | [`mukong-extension-2.0.1.zip`](https://github.com/Z2549/mukong/releases/download/v2.0.1/mukong-extension-2.0.1.zip) | 61.3 KB，解压得 `mukong-extension/`，在 `chrome://extensions` 或 `edge://extensions` 开启开发者模式后「加载已解压的扩展程序」 |
+| 桌面被控端（旧版 · 电脑面板模式） | 仍见 [v1.0.0 Release](https://github.com/Z2549/mukong/releases/tag/v1.0.0) | macOS / Windows 免安装包，配合手机端「电脑面板」模式使用；v2.0.1 未改动桌面端代码 |
 
 > 下文路径里的 `release/` 是本地打包输出目录（已在 `.gitignore` 中忽略，不随仓库提交），与 Releases 里的文件逐一对应，SHA-256 见文末「发布产物与校验和」。
 
@@ -59,8 +61,8 @@
 │   ├── protocol.md                  # 局域网协议（v1 + 纯扩展模式 v2：握手、State/Ack、音量、保活）
 │   └── screenshots/                 # 手机端、扩展弹窗与桌面端运行截图
 └── release/                         # 本地打包输出（不提交；对应 GitHub Releases，见文末校验和）
-    ├── android/mukong-android-2.0.0-release.apk   (+ -debug.apk)
-    ├── extension/mukong-extension-2.0.0.zip
+    ├── android/mukong-android-2.0.1-release.apk   (+ -debug.apk)
+    ├── extension/mukong-extension-2.0.1.zip
     └── desktop/MuKong-1.0.0-darwin-arm64.zip / MuKong-1.0.0-win32-x64.zip
 ```
 
@@ -70,11 +72,11 @@
 
 前提：手机和电脑连接**同一个 Wi-Fi / 局域网**，路由器未开启 AP 隔离（否则需在同一网段内手动填地址）。
 
-### 方式 A：浏览器扩展模式（v2.0.0 推荐，电脑免安装）
+### 方式 A：浏览器扩展模式（v2.0.1 推荐，电脑免安装）
 
-1. **电脑**：解压 `mukong-extension-2.0.0.zip` 得到 `mukong-extension/`（或直接指向仓库里的 `extension/` 目录）。打开 Chrome（或 Edge）→ 地址栏输入 `chrome://extensions`（Edge 为 `edge://extensions`）→ 打开右上角「开发者模式」→「加载已解压的扩展程序」→ 选择 `mukong-extension` 文件夹。工具栏出现橙色播控图标即安装成功（可把它固定到工具栏）。
+1. **电脑**：解压 `mukong-extension-2.0.1.zip` 得到 `mukong-extension/`（或直接指向仓库里的 `extension/` 目录）。打开 Chrome（或 Edge）→ 地址栏输入 `chrome://extensions`（Edge 为 `edge://extensions`）→ 打开右上角「开发者模式」→「加载已解压的扩展程序」→ 选择 `mukong-extension` 文件夹。工具栏出现橙色播控图标即安装成功（可把它固定到工具栏）。**从 2.0.0 升级请先在扩展页点一下刷新按钮重新加载扩展，并同时更新手机端 APK。**
 2. **电脑**：在这个浏览器里打开要看的视频页面并开始播放（任何网页里的 HTML5 `<video>`，如 B 站等）。
-3. **手机**：安装 `mukong-android-2.0.0-release.apk` 并打开。默认就是「浏览器扩展」模式：手机自动在 `8765` 端口监听，配对页用大字显示本机地址（如 `192.168.31.22`，推荐填第一个）以及「电脑浏览器扩展怎么连」三步指引。
+3. **手机**：安装 `mukong-android-2.0.1-release.apk` 并打开。默认就是「浏览器扩展」模式：手机自动在 `8765` 端口监听，配对页用大字显示本机地址（如 `192.168.31.22`，推荐填第一个）以及「电脑浏览器扩展怎么连」三步指引。
 4. **电脑**：点扩展图标打开弹窗，在「手机连接」里填手机配对页显示的 IP（如 `192.168.31.22`，端口默认 `8765`，也可写 `192.168.31.22:8765`）→ 点「保存并连接」。连接成功弹窗顶部变绿「已连接 · 手机名」，手机同时切换到主控页并语音播报「已连接 Chrome 扩展」。
 5. 之后扩展会记住地址并自动重连；手机端断线时显示「正在等待浏览器扩展自动重连」，扩展重连成功自动回到主控页。
 
@@ -164,7 +166,28 @@
 
 ---
 
-## 浏览器扩展被控端（v2.0.0）
+## v2.0.1 延迟与吞操作修复
+
+用户反馈「扩展连接后操控反应很慢，延迟约 5 秒多，甚至吞操作」。排查后确认高延迟与吞操作的根源不在浏览器扩展 ↔ 手机的网络往返（真实 Chrome 实测指令 `ack`/`state` 往返 1–12ms，连续 8 条突发指令全部在 491ms 内完成，空闲 6 分钟后仍为 5–13ms），而在**手机端主线程被同步阻塞**，以及扩展端多余的状态计算与推送：
+
+| 位置 | 2.0.0 的问题 | 2.0.1 的修复 |
+| --- | --- | --- |
+| 手机端语音/触觉（`Feedback.kt`） | 每次操作都在主线程同步调用 `TextToSpeech.speak()` / `vibrator.vibrate()`；TTS 引擎未就绪、合成卡顿或 ROM 节流时会阻塞主线程数秒 | 新增独立 `HandlerThread`：语音 `mukong-voice`、振动 `mukong-haptic`，播报与波形全部异步入队；TTS 初始化也在语音线程完成，就绪前的播报暂存后补播；`shutdown()` 异步释放 |
+| 手机端发送指令（`ExtensionServer.kt`） | `sendCommand()` 在调用线程（主线程）同步写 WebSocket + flush，网络抖动直接卡住界面 | 增加单线程发送队列 `mk-ext-send`（守护线程），指令入队即返回；`stop()` 时关闭队列 |
+| 手机端操作顺序（`RemoteViewModel.kt`） | 先给触觉/语音反馈，再把指令发出去；反馈慢时指令被一起拖延 | 改为**先发指令，再给触觉与语音反馈**（播放/暂停、快退/快进、定位、音量、上一集/下一集全部如此） |
+| 安卓输入分发 | 主线程被上面的同步调用占住超过约 5 秒，系统判定输入超时并**丢弃触控事件**，表现就是「吞操作」 | 主线程不再做 TTS / 振动 / socket 写，触控分发不再被阻塞 |
+| 扩展状态去重（`background.js`） | 状态签名把每次都会变的 `serverTime` 算进去，导致「内容相同不重复推送」永远失效，手机持续收到无效 `state` 并重绘 | 签名排除 `serverTime`；同一内容不再重复推送（`rev` 仅真正变化时递增），暂停且无变化时不再发帧 |
+| 扩展状态乱序（`background.js`） | 计算状态期间若页面快照已被新命令更新，可能把旧快照发出去 | 用 `framesVersion` 版本栅栏检测过时计算并重算（最多 8 次）；并发推送合并为单条串行链，多次触发只保留最新一次 |
+| 扩展页面采集（`content.js`） | 每次 `tick` 都全量遍历 DOM 并 `getComputedStyle` 全部元素；暂停时仍每 2.5 秒采集并上报 | 先浅层收集，仅首次/每 15 次 tick/发现深层视频时全量扫描，排序后取前 8；对过小元素跳过 `getComputedStyle`；上报间隔：播放中 1 秒、全部暂停 8 秒（相关事件仍立即上报） |
+| 扩展上一集/下一集 | 点击后等 180ms 取新快照；手机 `seek_abs` 取消 `tabs.get` 多余异步往返 | 等待缩短为 120ms；仅当目标是标签页顶层帧时才查询标签页标题 |
+
+- 新增 `<queries>` 声明 `TTS_SERVICE`（Android 11+ 包可见性，避免 TTS 绑定/检测异常拖慢）。
+- 兼容性：协议消息、字段与 2.0.0 完全一致，只是行为更快更省；**手机端与扩展端建议同时升级到 2.0.1**（旧扩展配新手机仍可用，但保留旧扩展的重复推送与重扫描问题）。
+- 限制说明：上述改动在扩展端（真实 Chrome for Testing）与 JVM 单测 / 跨端联调中验证通过；**本环境没有安卓真机或模拟器，手机端主线程阻塞与 5 秒输入超时的修复尚未在真机上实测**。若升级后仍偶发延迟，建议排查手机是否开启了省电/后台限制（允许「幕控」后台运行），以及 TTS 引擎与 Wi-Fi 信号。
+
+---
+
+## 浏览器扩展被控端（v2.0.1）
 
 - **角色**：MV3 Service Worker（`background.js`）作为 WebSocket **客户端**主动连接 `ws://<手机IP>:8765/ws`；`content.js` 注入页面执行动作并采集 `<video>` 状态；弹窗 `popup.html` 负责填手机地址、显示连接状态/当前受控视频/活动日志。
 - **连接与保活**：连上后立即发 `hello`（`client:"extension"`，名字按 UA 推断为 `Chrome 扩展` / `Edge 扩展` 等），手机回 `welcome`（不带 state）；扩展上报 `state`（`source:"extension"`、`sourceLabel:"浏览器扩展"`、`supports` 五项全 `true`）。扩展每 14 秒发应用层 `ping`，40 秒收不到任何消息判定超时并指数退避重连（700ms → ×1.5 → 上限 3000ms）；手机每 12 秒发 WebSocket Ping 帧，45 秒无帧关闭连接。`chrome.alarms` 每分钟兜底唤醒 Service Worker。
@@ -172,6 +195,7 @@
 - **目标选择**：每次命令/状态推送都按同一规则选 `<video>`：播放中优先 → 当前激活标签页 → 上次受控视频 → 可见面积最大。
 - **支持的动作**：`play_pause`、`seek_rel`、`seek_abs`、`volume_abs`、`prev`、`next`，语义与字段见 [`docs/protocol.md`](docs/protocol.md)。非法命令（未知 `action`、缺少数值参数/类型不对）回 `ok:false` +「无效的命令格式」。
 - **音量**：`{"action":"volume_abs","level":0–100}`；`level<=0` 时 `muted=true, volume=0`，否则 `muted=false, volume=level/100`；`volumechange` 会立即触发一次状态上报，`state.volume` 为四舍五入后的 `0–100` 整数（静音按 0）。手机端调音量后回推的 state 会带新 `volume`。
+- **状态上报节奏（v2.0.1）**：内容（排除 `serverTime` 后）与上次相同则不重复推送，`rev` 只在真正发布时递增；页面快照在播放中每 1 秒、全部暂停每 8 秒上报一次（`play/pause/ended/seeked/…` 事件仍立即触发，60ms 去抖）；后台推送合并串行并丢弃过时计算。`prev/next` 点击后约 120ms 取新快照。
 - **上一集 / 下一集**：页面没有通用语义，扩展按启发式找按钮——先查常见播放器固定选择器（`.ytp-next-button`、`.ytp-prev-button`、`.bpx-player-ctrl-next` 等），再在可见按钮里按无障碍文案（`下一集/下一话/下一期/下集/next`、`上一集/…/prev`）匹配并点击；找不到按钮回 `ok:false` 与明确提示，按钮存在但禁用回 `ok:true, boundary:true`。
 - **权限**：`scripting`、`storage`、`alarms`、`tabs`、`activeTab`，host 权限覆盖 `http/https` 页面；仅在本机浏览器内控制网页 `<video>`，不访问其他系统资源。
 
@@ -258,11 +282,12 @@ node scripts/package.js all    # 两者都打
 | 项目 | 结果 |
 | --- | --- |
 | 扩展 `npm test` | **15 / 15 通过**（动作归一化：`volume_abs` 数值校验与 0–100 夹紧、对象/布尔/空串/NaN 拒绝；State 构造：`volume` 取整与 `supports.volume` 等） |
-| 扩展 `npm run e2e` | 通过（Chrome for Testing 159 + 真实 `<video>` 页）：握手、`play_pause`、`seek_abs`、`seek_rel` 夹紧与边界、`volume_abs`（37.6→38、0→静音、120→100）、`next` 真实点击换集、`prev` 无按钮提示、非法命令、WS Ping/Pong、popup 文案与截图、断开自动重连 |
-| 安卓 `testDebugUnitTest` | **49 / 49 通过**：`ProtocolTest` 13（含 `volume`/`supports.volume` 解析）、`ExtensionServerTest` 19（`/health`、握手、hello/welcome、state/ack、分片、会话替换、`send*` 命令含 `volume_abs` 的 `level` 与夹紧）、`CrossEndSmokeTest` 1（Node 扩展 ↔ 安卓真实服务端：播放、相对/绝对定位、边界、音量 35.6→36 / 150→100 / -5→0、上一集失败提示、下一集换集）、`ScreenshotTest` 16（逐张目检新界面无裁切/无溢出；含扩展配对页各状态与扩展连接态） |
+| 扩展 `npm run e2e` | 通过（v2.0.1 连跑 3 次均通过；Chrome for Testing 159 + 真实 `<video>` 页）：握手、`play_pause`、`seek_abs`、`seek_rel` 夹紧与边界、`volume_abs`（37.6→38、0→静音、120→100）、`next` 真实点击换集、`prev` 无按钮提示、非法命令、WS Ping/Pong、popup 文案与截图、断开自动重连；新增断言：暂停且无变化时 3.2 秒内不再重复推送 `state`，并通过 CDP 读取页面 `video.paused/currentTime` 确认暂停保持 |
+| 扩展延迟实测（v2.0.1，真实无头 Chrome） | 合成页与真实 B 站视频页：指令 `ack`/`state` 往返 1–12ms；连续 8 条突发指令全部 `ack` 在 491ms 内；空闲 360 秒后往返 5–13ms、Service Worker 存活；播放中 `state` 约 1 秒一帧；暂停且无变化无重复帧 |
+| 安卓 `testDebugUnitTest` | **49 / 49 通过**（v2.0.1 重跑）：`ProtocolTest` 13（含 `volume`/`supports.volume` 解析）、`ExtensionServerTest` 19（`/health` 含版本 2.0.1、握手、hello/welcome、state/ack、分片、会话替换、`send*` 命令含 `volume_abs` 的 `level` 与夹紧）、`CrossEndSmokeTest` 1（Node 扩展 ↔ 安卓真实服务端：播放、相对/绝对定位、边界、音量 35.6→36 / 150→100 / -5→0、上一集失败提示、下一集换集）、`ScreenshotTest` 16（逐张目检新界面无裁切/无溢出；含扩展配对页各状态与扩展连接态） |
 | 桌面端 `npm test` / `e2e:cdp` | **24 / 24 通过**（v1.0.0 时代结果，v2.0.0 未改动桌面端代码） |
 | 打包后的 macOS 应用实际运行 | 通过（v1.0.0 结果）：`MuKong.app` 启动 `/health`、UDP 发现、helper 前台识别、截图、`codesign` 校验；Windows 目录/zip 仅结构校验，**未在 Windows 实机运行** |
-| 安卓真机 / 模拟器 | 本环境没有可用的模拟器或真机，`adb devices` 为空：**APK 未做真机安装；Robolectric 下的 Compose 手势（新音量条拖动、进度条拖动）未在真机触屏验证** |
+| 安卓真机 / 模拟器 | 本环境没有可用的模拟器或真机，`adb devices` 为空：**APK 未做真机安装；Robolectric 下的 Compose 手势（新音量条拖动、进度条拖动）与 v2.0.1 主线程异步化（TTS / 振动 / 指令发送）均未在真机验证** |
 | 浏览器扩展真机 | 仅在 Chrome for Testing（macOS，通过 CDP 加载解压扩展）验证；Edge 与正式版 Chrome 的手动「加载已解压的扩展程序」流程未逐一实机走查 |
 
 ---
@@ -280,17 +305,19 @@ node scripts/package.js all    # 两者都打
 
 ---
 
-## 发布产物与校验和（v2.0.0）
+## 发布产物与校验和（v2.0.1）
 
-以下文件生成到 `release/`（不入库），并同步上传到 [GitHub Releases v2.0.0](https://github.com/Z2549/mukong/releases/tag/v2.0.0)：
+以下文件生成到 `release/`（不入库），并同步上传到 [GitHub Releases v2.0.1](https://github.com/Z2549/mukong/releases/tag/v2.0.1)：
 
 | 产物 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `release/android/mukong-android-2.0.0-release.apk` | 6.70 MB | `74b50e55aab3df3a494146a21399b31e2d20b7a1134172ce2c7691b18326652d` |
-| `release/android/mukong-android-2.0.0-debug.apk` | 9.95 MB | `c0b498c1ba46ba1364c93f73c81377223328345081210bdfad16c9b85769a415` |
-| `release/extension/mukong-extension-2.0.0.zip`（解压得 `mukong-extension/`） | 60.2 KB | `9ca1c3f79c48b30503be6d7ce40303a56e9b4bd6cd00f2eaa44faa51fe456d7f` |
+| `release/android/mukong-android-2.0.1-release.apk` | 6.70 MB | `85e6c93be9b37d3c19c82ce51ff387af23243aabf656137b6cac5273aeac2704` |
+| `release/android/mukong-android-2.0.1-debug.apk` | 9.78 MB | `60f30690a061394eb4e62472697052f6ed533cfde8f3361106447e623fdbbf2d` |
+| `release/extension/mukong-extension-2.0.1.zip`（解压得 `mukong-extension/`） | 61.3 KB | `8f879b897bb9ea431a5c1320a85238aa99b4504eca341060d7f88554d45f8e58` |
 
-APK 版本 `2.0.0`（versionCode 2），扩展 `manifest.json` 版本 `2.0.0`；两者均用本机 debug 证书/无签名压缩包分发（扩展为未打包源文件目录）。
+APK 版本 `2.0.1`（versionCode 3），扩展 `manifest.json` 版本 `2.0.1`；两者均用本机 debug 证书/无签名压缩包分发（扩展为未打包源文件目录）。
+
+**v2.0.0 产物**（[v2.0.0 Release](https://github.com/Z2549/mukong/releases/tag/v2.0.0)）：`mukong-android-2.0.0-release.apk` `74b50e55…26652d`、`-debug.apk` `c0b498c1…69a415`、`mukong-extension-2.0.0.zip` `9ca1c3f7…456d7f`（已被 v2.0.1 取代，建议直接使用 v2.0.1）。
 
 **v1.0.0 历史产物**（[v1.0.0 Release](https://github.com/Z2549/mukong/releases/tag/v1.0.0)，桌面端仍可用）：
 

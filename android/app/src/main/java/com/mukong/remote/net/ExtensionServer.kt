@@ -5,6 +5,7 @@ import com.mukong.remote.protocol.MediaState
 import com.mukong.remote.protocol.Protocol
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -61,6 +62,13 @@ class ExtensionServer(
 
     private var pinger: ScheduledExecutorService? = null
 
+    /**
+     * 指令发送专用单线程：ViewModel 在主线程调用 send*，socket 写入与 flush 全部转移到本线程，
+     * 避免 Wi-Fi/TCP 发送缓冲阻塞时把手机主线程（输入、动画）一起卡住；单线程保证指令顺序。
+     */
+    @Volatile
+    private var sender: ExecutorService? = null
+
     @Volatile
     var listening: Boolean = false
         private set
@@ -85,6 +93,9 @@ class ExtensionServer(
             TimeUnit.MILLISECONDS
         )
         pinger = ex
+        sender = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "mk-ext-send").apply { isDaemon = true }
+        }
         return true
     }
 
@@ -92,6 +103,8 @@ class ExtensionServer(
         listening = false
         pinger?.shutdownNow()
         pinger = null
+        sender?.shutdownNow()
+        sender = null
         val s = active
         active = null
         activeName = ""
@@ -136,7 +149,14 @@ class ExtensionServer(
             if (delta != null) msg.put("delta", delta)
             if (position != null) msg.put("position", position)
             if (level != null) msg.put("level", level)
-            s.send(msg.toString())
+            val text = msg.toString()
+            val ex = sender
+            if (ex == null) {
+                return s.send(text)
+            }
+            // 入队即返回；写 socket / flush 在发送线程完成
+            ex.execute { if (s.isOpen) runCatching { s.send(text) } }
+            true
         } catch (_: Exception) {
             false
         }

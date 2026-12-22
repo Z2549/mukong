@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "幕控 MuKong · 浏览器被控端",
   "short_name": "幕控",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "安卓「幕控」主控端的浏览器被控端：局域网接收手机指令，控制浏览器里的 HTML5 视频（播放/暂停、快进快退、进度定位、上一集/下一集）。",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "tabs", "alarms"],

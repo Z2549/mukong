@@ -3,7 +3,7 @@
  * 对应安卓端 protocol/Protocol.kt，端口与动作保持一致。
  */
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.0.1';
 export const DEFAULT_PORT = 8765;
 export const WS_PATH = '/ws';
 

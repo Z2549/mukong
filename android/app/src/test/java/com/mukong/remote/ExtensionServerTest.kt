@@ -44,7 +44,7 @@ class ExtensionServerTest {
     private fun newServer(port: Int = 0): ExtensionServer = ExtensionServer(
         requestedPort = port,
         phoneName = "测试手机",
-        version = "2.0.0",
+        version = "2.0.1",
         now = { clock },
         listener = object : ExtensionServer.Listener {
             override fun onEvent(event: ServerEvent) {
@@ -81,7 +81,7 @@ class ExtensionServerTest {
         val msg = JSONObject()
             .put("type", "hello")
             .put("client", "extension")
-            .put("version", "2.0.0")
+            .put("version", "2.0.1")
             .put("name", name)
         client.sendText(msg.toString())
         return client.readTextJson()
@@ -140,7 +140,7 @@ class ExtensionServerTest {
         assertEquals(true, json.getBoolean("ok"))
         assertEquals("mukong-android", json.getString("app"))
         assertEquals("extension", json.getString("mode"))
-        assertEquals("2.0.0", json.getString("version"))
+        assertEquals("2.0.1", json.getString("version"))
         assertEquals(server.port, json.getInt("port"))
     }
 
@@ -193,7 +193,7 @@ class ExtensionServerTest {
         val srv = welcome.getJSONObject("server")
         assertEquals("测试手机", srv.getString("name"))
         assertEquals("android", srv.getString("platform"))
-        assertEquals("2.0.0", srv.getString("version"))
+        assertEquals("2.0.1", srv.getString("version"))
         // 纯扩展模式：welcome 不再携带 state，由扩展自己上报
         assertFalse(welcome.has("state"))
 

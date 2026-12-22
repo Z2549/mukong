@@ -46,7 +46,7 @@ try {
 assert(health.ok === true, 'health.ok 应为 true');
 assert(health.app === 'mukong-android', 'health.app 应为 mukong-android');
 assert(health.mode === 'extension', 'health.mode 应为 extension');
-assert(health.version === '2.0.0', 'health.version 应为 2.0.0');
+assert(health.version === '2.0.1', 'health.version 应为 2.0.1');
 assert(health.port === port, `health.port 应为 ${port}`);
 
 /* ── 2) WebSocket 连接 + 握手 + 协议流程 ─────────── */
@@ -105,7 +105,7 @@ function sendAck(cmd, { ok = true, boundary = false, message = '' } = {}) {
 let sawWelcome = false;
 
 ws.on('open', () => {
-  send({ type: 'hello', client: 'extension', version: '2.0.0', name: 'Node 跨端扩展' });
+  send({ type: 'hello', client: 'extension', version: '2.0.1', name: 'Node 跨端扩展' });
 });
 
 ws.on('error', (e) => fail('WebSocket 错误：' + e.message));
@@ -124,7 +124,7 @@ ws.on('message', async (raw) => {
     assert(typeof msg.session === 'string' && msg.session.startsWith('s-'), 'welcome.session 格式不对：' + msg.session);
     assert(msg.server && msg.server.platform === 'android', 'welcome.server.platform 应为 android');
     assert(msg.server.name === '跨端测试手机', 'welcome.server.name 应为 跨端测试手机，实际 ' + msg.server.name);
-    assert(msg.server.version === '2.0.0', 'welcome.server.version 应为 2.0.0');
+    assert(msg.server.version === '2.0.1', 'welcome.server.version 应为 2.0.1');
     assert(!('state' in msg), '纯扩展模式的 welcome 不应携带 state');
     // 稍等片刻让安卓端完成对 hello 的处理，再上报首个 state
     await sleep(120);

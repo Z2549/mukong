@@ -15,6 +15,11 @@ const MAX_LOGS = 40;
 
 /** @type {Map<string, {tabId:number, frameId:number, href:string, pageTitle:string, videos:Array, updatedAt:number}>} */
 const frames = new Map();
+/** 快照表版本号：每次有帧新增/更新/删除就 +1，用于丢弃“await 期间已过时”的状态计算。 */
+let framesVersion = 0;
+const bumpFrames = () => {
+  framesVersion += 1;
+};
 const logs = [];
 
 let savedRaw = '';
@@ -46,6 +51,9 @@ let lastStateSig = '';
 let pushTimer = null;
 let cmdChain = Promise.resolve();
 let stateChain = Promise.resolve();
+let pushing = false;
+let pushWanted = false;
+let pushForce = false;
 
 /* ── 工具 ─────────────────────────────── */
 
@@ -109,9 +117,14 @@ function sanitizeVideos(list) {
 }
 
 function pruneFrames(now) {
+  let removed = false;
   for (const [key, f] of frames) {
-    if (now - f.updatedAt > FRAME_STALE_MS) frames.delete(key);
+    if (now - f.updatedAt > FRAME_STALE_MS) {
+      frames.delete(key);
+      removed = true;
+    }
   }
+  if (removed) bumpFrames();
 }
 
 /* ── 快照与状态 ───────────────────────── */
@@ -122,6 +135,7 @@ function storeSnapshot(tabId, frameId, snap) {
   const key = frameKey(tabId, fid);
   if (!snap || typeof snap !== 'object') {
     frames.delete(key);
+    bumpFrames();
     schedulePushState();
     return;
   }
@@ -138,6 +152,7 @@ function storeSnapshot(tabId, frameId, snap) {
       updatedAt: Date.now(),
     });
   }
+  bumpFrames();
   schedulePushState();
 }
 
@@ -149,6 +164,7 @@ function collectFrameList(activeTabId) {
 }
 
 async function composeAndMaybeSend(force) {
+  const versionAtStart = framesVersion;
   pruneFrames(Date.now());
   let activeTabId = -1;
   try {
@@ -159,8 +175,9 @@ async function composeAndMaybeSend(force) {
   }
   const list = collectFrameList(activeTabId);
   const target = pickTarget(list, lastTargetKey);
-  let tabTitle = '';
-  if (target) {
+  // 顶层帧自带 document.title 时不必再查 tabs.get（少一次异步往返，状态推送更快）
+  let tabTitle = target && target.frameId === 0 ? String(target.pageTitle || '') : '';
+  if (target && !tabTitle) {
     try {
       const tab = await chrome.tabs.get(target.tabId);
       tabTitle = (tab && tab.title) || '';
@@ -169,19 +186,50 @@ async function composeAndMaybeSend(force) {
     }
   }
   const state = buildState({ target, frames: list, rev: 0, now: Date.now(), tabTitle });
-  const sig = JSON.stringify(state);
-  if (!force && sig === lastStateSig) return;
+  // 计算期间快照又被更新（例如刚执行完指令）：本次结果已过时，丢弃并重算，避免给手机发旧状态
+  if (framesVersion !== versionAtStart) return 'retry';
+  // 签名必须排除每次都变的 serverTime，否则去重永远失效，空闲时也会反复推全量状态
+  const { serverTime: _serverTime, ...stable } = state;
+  const sig = JSON.stringify(stable);
+  if (!force && sig === lastStateSig) return 'same';
   lastStateSig = sig;
   state.rev = ++rev;
   lastState = state;
   if (status.connected && ws && ws.readyState === 1) {
     sendRaw({ type: 'state', state });
   }
+  return 'sent';
 }
 
-/** 串行执行状态计算与推送，避免 async 交错导致 rev 乱序。 */
+/**
+ * 合并状态推送：同一时刻最多只有一次 compose 在跑，期间来的多次请求合并成“跑完再补一次”
+ * （force 取并集），避免多标签页/多帧同时上报时队列越积越旧、手机收到过期状态。
+ */
 function pushState(force) {
-  stateChain = stateChain.then(() => composeAndMaybeSend(!!force)).catch(() => {});
+  if (force) pushForce = true;
+  pushWanted = true;
+  if (pushing) return stateChain;
+  pushing = true;
+  stateChain = (async () => {
+    let retries = 0;
+    try {
+      while (pushWanted) {
+        pushWanted = false;
+        const f = pushForce;
+        pushForce = false;
+        const outcome = await composeAndMaybeSend(f);
+        if (outcome === 'retry' && retries < 8) {
+          retries += 1;
+          if (f) pushForce = true;
+          pushWanted = true;
+        }
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      pushing = false;
+    }
+  })();
   return stateChain;
 }
 
@@ -261,6 +309,7 @@ async function runCommand(id, cmd) {
     } catch {
       // 内容脚本失联：整页跳转触发的上下集仍按成功处理；其余清掉过期帧
       frames.delete(frameKey(target.tabId, target.frameId));
+      bumpFrames();
       if (cmd.action === 'prev' || cmd.action === 'next') {
         res = { ok: true, boundary: false, message: '' };
       } else {
@@ -284,6 +333,7 @@ async function runCommand(id, cmd) {
           videos,
           updatedAt: Date.now(),
         });
+        bumpFrames();
       }
     }
   }
@@ -599,7 +649,10 @@ try {
         changed = true;
       }
     }
-    if (changed) schedulePushState(20);
+    if (changed) {
+      bumpFrames();
+      schedulePushState(20);
+    }
   });
   chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (changeInfo && changeInfo.status === 'loading') {
@@ -610,7 +663,10 @@ try {
           changed = true;
         }
       }
-      if (changed) schedulePushState(20);
+      if (changed) {
+        bumpFrames();
+        schedulePushState(20);
+      }
     }
   });
 } catch {

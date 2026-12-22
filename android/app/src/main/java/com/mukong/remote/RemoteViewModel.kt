@@ -705,9 +705,10 @@ class RemoteViewModel @JvmOverloads constructor(
         optimisticPausedUntil = now + 700
         optimisticPositionUntil = now + 700
         _uiState.update { it.copy(media = m.copy(paused = targetPaused, receivedAtElapsedMs = now)) }
+        // 先发指令，再做触觉/语音反馈（反馈已异步执行，不会阻塞主线程）
+        sendPlayPauseCmd()
         feedback.press()
         feedback.speak(if (targetPaused) "暂停" else "播放")
-        sendPlayPauseCmd()
     }
 
     /**
@@ -739,6 +740,8 @@ class RemoteViewModel @JvmOverloads constructor(
             optimisticPositionUntil = now + 650
             _uiState.update { it.copy(media = m.copy(position = target, receivedAtElapsedMs = now)) }
         }
+        // 先发指令，再做触觉/语音反馈（反馈已异步执行，不会阻塞主线程）
+        sendSeekRelCmd(deltaSeconds)
         if (repeat) {
             feedback.dragTick()
         } else {
@@ -747,7 +750,6 @@ class RemoteViewModel @JvmOverloads constructor(
                 if (deltaSeconds < 0) "快退 ${speakSeconds(deltaSeconds)}" else "快进 ${speakSeconds(deltaSeconds)}"
             )
         }
-        sendSeekRelCmd(deltaSeconds)
     }
 
     /** 时间轴绝对定位（已知时长）。announce=true 用于松手/点击落点，false 用于拖动预览。 */
@@ -767,11 +769,11 @@ class RemoteViewModel @JvmOverloads constructor(
         val now = SystemClock.elapsedRealtime()
         optimisticPositionUntil = now + 650
         _uiState.update { it.copy(media = m.copy(position = target, receivedAtElapsedMs = now)) }
+        sendSeekAbsCmd(target)
         if (announce) {
             feedback.press()
             feedback.speak("定位到 ${speakTime(target)}")
         }
-        sendSeekAbsCmd(target)
     }
 
     /** 时间轴未知（键盘模式）时，盲拖产生的相对快进/快退增量。 */
@@ -821,11 +823,11 @@ class RemoteViewModel @JvmOverloads constructor(
         val now = SystemClock.elapsedRealtime()
         optimisticVolumeUntil = now + 650
         _uiState.update { it.copy(media = m.copy(volume = rounded)) }
+        sendVolumeAbsCmd(target)
         if (announce) {
             feedback.tick()
             feedback.speak("音量 $rounded")
         }
-        sendVolumeAbsCmd(target)
     }
 
     fun prevEpisode() = stepEpisode(previous = true)
@@ -840,9 +842,10 @@ class RemoteViewModel @JvmOverloads constructor(
             feedback.speak("还无法控制视频")
             return
         }
+        // 先发指令，再做触觉/语音反馈
+        if (previous) sendPrevCmd() else sendNextCmd()
         feedback.doublePulse()
         feedback.speak(if (previous) "上一集" else "下一集")
-        if (previous) sendPrevCmd() else sendNextCmd()
     }
 
     fun dragStart() = feedback.softTick()

@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 
 /** 幕控协议常量与纯 Kotlin 解析逻辑（可被 JVM 单元测试覆盖）。 */
 object Protocol {
-    const val APP_VERSION = "2.0.0"
+    const val APP_VERSION = "2.0.1"
     const val HTTP_PORT = 8765
     const val DISCOVERY_PORT = 8766
     const val WS_PATH = "/ws"

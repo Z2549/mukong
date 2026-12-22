@@ -86,8 +86,11 @@
     }
     let styleOk = true;
     try {
-      const cs = getComputedStyle(v);
-      styleOk = cs.display !== 'none' && cs.visibility !== 'hidden';
+      // 尺寸已经太小不可能是播放器时就不必强制计算样式（省一次主线程样式计算）
+      if (w >= 8 && h >= 8) {
+        const cs = getComputedStyle(v);
+        styleOk = cs.display !== 'none' && cs.visibility !== 'hidden';
+      }
     } catch {
       /* ignore */
     }
@@ -153,11 +156,20 @@
     }
   }
 
+  let deepAlways = false;
+
   /** 当前页面视频列表：按画面面积从大到小，最多 8 个。 */
   function listVideos() {
-    // 首次、每 5 个 tick 或当前没发现视频时做一次深层（shadow DOM）扫描
-    const deep = tickCount === 0 || tickCount % 5 === 0;
-    const els = collectElements(deep);
+    // 浅层扫描只查 document 里的 <video>，很快；深层（递归 shadow DOM）只在首次、
+    // 每 15 个 tick，或确认页面存在 shadow DOM 视频后才做，避免在重页面上每秒全量遍历 DOM。
+    const light = collectElements(false);
+    const wantDeep = deepAlways || tickCount === 1 || tickCount % 15 === 0;
+    let els = light;
+    if (wantDeep) {
+      const all = collectElements(true);
+      if (all.length > light.length) deepAlways = true;
+      els = all;
+    }
     const items = [];
     for (const v of els) {
       bindEvents(v);
@@ -240,7 +252,8 @@
         )
         .join(';');
     const changed = sig !== lastSentSig;
-    const period = anyPlaying ? 1000 : 2500;
+    // 播放中每秒上报一次位置；暂停时位置不会变，只做较慢的保活（后台还会按签名去重）
+    const period = anyPlaying ? 1000 : 8000;
     const due = hasVideos && Date.now() - lastSentAt >= period;
     if (hasVideos ? changed || due : changed && lastHadVideos) {
       sendSnapshot(videos);
@@ -419,7 +432,7 @@
     } catch {
       return { ok: false, boundary: false, message: direction === 'next' ? '点击下一集失败' : '点击上一集失败' };
     }
-    await sleep(180);
+    await sleep(120);
     return { ok: true, boundary: false, message: '' };
   }
 

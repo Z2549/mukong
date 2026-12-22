@@ -41,7 +41,7 @@ class CrossEndSmokeTest {
         val server = ExtensionServer(
             requestedPort = 0,
             phoneName = "跨端测试手机",
-            version = "2.0.0",
+            version = "2.0.1",
             now = { System.nanoTime() / 1_000_000 },
             listener = object : ExtensionServer.Listener {
                 override fun onEvent(event: ServerEvent) {
